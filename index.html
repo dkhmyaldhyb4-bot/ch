@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="ar">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>مشاركة الموقع (بموافقة)</title>
+  <style>
+    body{font-family:system-ui,Arial;padding:20px;max-width:720px;margin:auto}
+    .row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+    button,input{font-size:16px;padding:8px}
+    .log{white-space:pre-wrap;background:#f6f6f6;border:1px solid #ddd;padding:10px;border-radius:8px;margin-top:12px}
+  </style>
+</head>
+<body>
+  <h2>مشاركة موقعك مع السيرفر (بموافقتك)</h2>
+  <p>اضغط زر «ابدأ المشاركة» واسمح للموقع عندما يطلبه المتصفح. الإرسال يحدث كل 60 ثانية طالما الصفحة مفتوحة والمستخدم وافق.</p>
+
+  <div class="row">
+    <button id="startBtn">ابدأ المشاركة</button>
+    <button id="stopBtn" disabled>أوقف المشاركة</button>
+  </div>
+
+  <p id="status">الحالة: متوقّف</p>
+
+  <h3>سجل الإرسال الأخير</h3>
+  <div id="log" class="log">لا توجد بيانات بعد.</div>
+
+<script>
+const startBtn = document.getElementById('startBtn');
+const stopBtn = document.getElementById('stopBtn');
+const statusEl = document.getElementById('status');
+const logEl = document.getElementById('log');
+
+let timer = null;
+let lastSend = null;
+
+async function sendPosition(pos) {
+  const payload = {
+    latitude: pos.coords.latitude,
+    longitude: pos.coords.longitude,
+    accuracy: Math.round(pos.coords.accuracy || 0),
+    timestamp: new Date().toISOString()
+  };
+
+  try {
+    const res = await fetch('/api/geo', {
+      method: 'POST',
+      headers: {'Content-Type':'application/json'},
+      body: JSON.stringify(payload)
+    });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const data = await res.json();
+    lastSend = {
+      ...payload,
+      city: data.city || '',
+      district: data.district || '',
+      street: data.street || ''
+    };
+    renderLog();
+  } catch (err) {
+    logEl.textContent = 'خطأ عند الإرسال: ' + err.message;
+  }
+}
+
+function renderLog() {
+  if (!lastSend) { logEl.textContent = 'لا توجد بيانات بعد.'; return; }
+  logEl.textContent =
+    `وقت الإرسال: ${lastSend.timestamp}\n` +
+    `خط العرض: ${lastSend.latitude}\n` +
+    `خط الطول: ${lastSend.longitude}\n` +
+    `دقة: ${lastSend.accuracy} م\n` +
+    `المدينة: ${lastSend.city}\n` +
+    `الحي: ${lastSend.district}\n` +
+    `الشارع: ${lastSend.street}\n`;
+}
+
+function getAndSendOnce() {
+  if (!navigator.geolocation) {
+    statusEl.textContent = 'المتصفح لا يدعم الموقع.';
+    return;
+  }
+  statusEl.textContent = 'جاري الحصول على الموقع...';
+  navigator.geolocation.getCurrentPosition(
+    pos => {
+      statusEl.textContent = 'تم الحصول على الموقع. جارٍ الإرسال...';
+      sendPosition(pos);
+    },
+    err => {
+      statusEl.textContent = 'فشل الحصول على الموقع: ' + err.message;
+    },
+    { enableHighAccuracy: true, maximumAge: 0, timeout: 15000 }
+  );
+}
+
+startBtn.addEventListener('click', async () => {
+  // نطلب إذن صراحة
+  if (!navigator.geolocation) { statusEl.textContent = 'المتصفح لا يدعم الموقع.'; return; }
+
+  try {
+    // تهيئة: جلب موقع أولي و إرسال فوري
+    getAndSendOnce();
+
+    // تشغيل التحديث كل 60 ثانية
+    timer = setInterval(getAndSendOnce, 60000);
+
+    startBtn.disabled = true;
+    stopBtn.disabled = false;
+    statusEl.textContent = 'المشاركة فعّالة. ترسل كل 60 ثانية.';
+  } catch (e) {
+    statusEl.textContent = 'خطأ: ' + e.message;
+  }
+});
+
+stopBtn.addEventListener('click', () => {
+  if (timer) { clearInterval(timer); timer = null; }
+  startBtn.disabled = false;
+  stopBtn.disabled = true;
+  statusEl.textContent = 'المشاركة متوقفة.';
+});
+</script>
+</body>
+</html>
